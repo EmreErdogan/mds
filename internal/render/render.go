@@ -8,7 +8,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/alecthomas/chroma/v2"
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
+	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/yuin/goldmark"
 	highlighting "github.com/yuin/goldmark-highlighting/v2"
@@ -172,6 +174,12 @@ func HighlightCSS() string {
 		// chroma's own background rule.
 		light, dark := dropBackground(lb.String()), dropBackground(db.String())
 
+		// Tokens the dark style leaves to the default text color would keep
+		// the light style's dark colors, so reset them first; the reset is
+		// less specific than the dark style's own rules.
+		reset := "/* Reset */ .hl-chroma span { color: inherit }\n"
+		dark = reset + dark
+
 		var b strings.Builder
 		b.WriteString(light)
 		b.WriteString("@media (prefers-color-scheme: dark) {\n")
@@ -211,4 +219,64 @@ func ext(name string) string {
 		return ""
 	}
 	return name[i+1:]
+}
+
+// codeFormatter renders source files with linkable line numbers ("#L12").
+var codeFormatter = chromahtml.New(
+	chromahtml.WithClasses(true),
+	chromahtml.ClassPrefix("hl-"),
+	chromahtml.WithLineNumbers(true),
+	chromahtml.WithLinkableLineNumbers(true, "L"),
+	chromahtml.TabWidth(4),
+)
+
+// maxHighlight is the largest source highlighted by language; bigger files
+// are shown as plain text, which is much cheaper to render.
+const maxHighlight = 1 << 20
+
+// Code renders a source file as a highlighted block with line numbers. The
+// language comes from the file name; lang is its display name ("" when the
+// file is shown as plain text).
+func Code(name string, src []byte) (out []byte, lang string, err error) {
+	lexer := CodeLexer(name)
+	if lexer == nil || len(src) > maxHighlight {
+		lexer = lexers.Fallback
+	} else {
+		lang = lexer.Config().Name
+	}
+	it, err := chroma.Coalesce(lexer).Tokenise(nil, string(src))
+	if err != nil {
+		return nil, "", err
+	}
+	var buf bytes.Buffer
+	if err := codeFormatter.Format(&buf, styles.Get(lightStyle), it); err != nil {
+		return nil, "", err
+	}
+	return buf.Bytes(), lang, nil
+}
+
+// CodeLexer returns the lexer for a file name, or nil when none matches.
+func CodeLexer(name string) chroma.Lexer {
+	l := lexers.Match(name)
+	if l == nil {
+		// Common names chroma's patterns miss.
+		switch strings.ToLower(name) {
+		case ".env", ".envrc", ".bashrc", ".zshrc", ".profile", ".bash_profile":
+			l = lexers.Get("bash")
+		case ".gitignore", ".dockerignore", ".gitattributes", ".editorconfig":
+			l = lexers.Get("ini")
+		}
+	}
+	switch name {
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
+		return nil // "*.mod" would make these AMPL
+	}
+	if l == nil {
+		return nil
+	}
+	switch l.Config().Name {
+	case lexers.Fallback.Config().Name, "plaintext":
+		return nil
+	}
+	return l
 }

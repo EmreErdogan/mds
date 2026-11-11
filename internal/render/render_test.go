@@ -68,3 +68,29 @@ func TestHighlightCSSThemes(t *testing.T) {
 		}
 	}
 }
+
+func TestCode(t *testing.T) {
+	out, lang, err := Code("main.go", []byte("package main\n\nfunc main() {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lang != "Go" {
+		t.Errorf("lang = %q", lang)
+	}
+	for _, want := range []string{`id="L3"`, `href="#L3"`, `class="hl-kd"`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+	if _, lang, _ := Code("notes.txt", []byte("<b>x</b>")); lang != "" {
+		t.Errorf("plain text lang = %q", lang)
+	}
+	if out, _, _ := Code("notes.txt", []byte("<b>x</b>")); !strings.Contains(string(out), "&lt;b&gt;") {
+		t.Errorf("not escaped: %s", out)
+	}
+	for name, want := range map[string]bool{"a.ts": true, "a.yaml": true, "a.rs": true, "Dockerfile": true, "go.mod": false, "a.png": false, "a.txt": false} {
+		if got := CodeLexer(name) != nil; got != want {
+			t.Errorf("CodeLexer(%q) = %v", name, got)
+		}
+	}
+}

@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Source code, config and other text files (`.go`, `.py`, `.ts`, `.rs`,
+  `.yaml`, `.json`, `Makefile`, `LICENSE`, ...) open in the browser as a page
+  with syntax highlighting and linkable line numbers (`#L12`), instead of
+  downloading. Pages loading them as stylesheets or scripts, and command-line
+  clients, still get the file unchanged.
+- Images (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG) open in a preview page
+  showing the picture on a checkered background with its format, pixel size
+  and file size. SVG files also get a "Code" tab for their highlighted
+  source.
+- A download button next to every file in directory listings, and a
+  "download" link on source file pages. `?download` saves any file.
+
+### Fixed
+- In dark mode, names and punctuation in highlighted code kept the light
+  palette's dark colors and were hard to read.
+
 ## [0.22.0] - 2026-10-21
 
 ### Added

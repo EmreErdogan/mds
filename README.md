@@ -1,8 +1,9 @@
 # mds
 
 mds serves a folder or a single file in your browser. Markdown files are
-rendered as clean, readable pages. HTML pages and all other files are served
-as they are. You can also search, see your changes as soon as you save, and
+rendered as clean, readable pages. Source code, config and other text files
+open as highlighted pages. HTML pages and all other files are served as they
+are. You can also search, see your changes as soon as you save, and
 download pages as PDF, HTML or Word.
 
 ![mds serving a folder of notes: listings, rendered pages, live reload, diagrams, search and themes](docs/demo.gif)
@@ -13,6 +14,11 @@ download pages as PDF, HTML or Word.
   folder's README is shown below its listing.
 - **Readable pages** with code highlighting, tables, task lists, Mermaid
   diagrams and a table of contents.
+- **Source files** (Go, Python, TypeScript, Rust, YAML, JSON and hundreds
+  more) open in the browser with syntax highlighting and line numbers instead
+  of downloading.
+- **Image previews** for PNG, JPEG, GIF, WebP, AVIF, BMP, ICO and SVG, with
+  their pixel size; SVG code is a click away.
 - **HTML sites.** A folder with an `index.html` can open as a website, with
   its images, styles and scripts.
 - **Live reload.** Save a file and the page updates. This works for HTML pages
@@ -141,8 +147,8 @@ or `mds serve config` to serve it.
 
   Add `?list` to a directory URL to see its listing regardless, and open
   `index.html` by name to view it where a README takes precedence.
-- In directory mode, markdown files are rendered and everything else is served
-  as-is. Dot-prefixed files are skipped unless `--hidden` is given; names
+- In directory mode, markdown files are rendered, text files get a
+  highlighted page and everything else is served as-is. Dot-prefixed files are skipped unless `--hidden` is given; names
   matching an `exclude` pattern are never listed or served. Patterns use shell
   glob syntax and match a single file or directory name.
 - `--open` opens `http://127.0.0.1:<port>/` in the local browser. Over SSH or
@@ -178,6 +184,20 @@ or `mds serve config` to serve it.
   and the page reloads when a file next to it or next to one of its local
   stylesheets, scripts or images changes. The file on disk is not touched;
   `?raw` or `--no-reload` serves it byte for byte.
+- Source code, config and other text files open as a highlighted page with
+  line numbers; the language comes from the file name, and line numbers link
+  to `#L<n>`. Files over 1 MB are shown without highlighting, files over 5 MB
+  and binary files are served as they are. Only the browser gets the page:
+  stylesheets, scripts and fetches loaded by an HTML page, and clients like
+  `curl`, get the file unchanged. `?raw` shows the text as is, and
+  `?download` saves the file.
+- Images (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG) open in a page that
+  shows the picture on a checkered background with its format, pixel size
+  and file size. SVG files also get a "Code" tab for their highlighted
+  source (`?source`); scripts inside an SVG do not run in the preview.
+  `?raw` serves the image itself, and pages embedding it get it unchanged.
+  Formats browsers cannot show, like TIFF, are downloaded.
+- Each file in a listing has a download button next to it.
 - `mds page.html` serves a single HTML file as-is, with the files around it
   available for its assets.
 - Append `?raw` to any markdown URL to see the source.

@@ -1,0 +1,14 @@
+<div class="code-view"><header><span class="name">{{.Name}}</span>{{if .Tabs}}<span class="tabs"><a href="{{.Preview}}"{{if .Image}} aria-current="page"{{end}}>Preview</a><a href="{{.Source}}"{{if not .Image}} aria-current="page"{{end}}>Code</a></span>{{end}}<span class="meta">{{.Meta}}</span></header>
+{{if .Image}}<div class="img-view"><img src="{{.Image}}" alt="{{.Name}}"></div>
+<script>
+(function () {
+  var img = document.querySelector(".img-view img"), meta = document.querySelector(".code-view .meta");
+  function size() {
+    if (!img.naturalWidth) return;
+    var parts = meta.textContent.split(" · ");
+    parts.splice(1, 0, img.naturalWidth + "\u00d7" + img.naturalHeight);
+    meta.textContent = parts.join(" · ");
+  }
+  if (img.complete) size(); else img.addEventListener("load", size);
+})();
+</script>{{else}}{{.Code}}{{end}}</div>

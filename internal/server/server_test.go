@@ -919,3 +919,181 @@ func TestListingReadmeTOC(t *testing.T) {
 		t.Error("toc shown for a listing without a rendered README")
 	}
 }
+
+func TestCodeView(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"a.ts":      "const x: number = 1;\nexport default x;\n",
+		"conf.yaml": "name: mds\n",
+		"LICENSE":   "MIT License\n",
+		"bin.dat":   "a\x00b",
+		"README.md": "# Hi",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := New(Options{Root: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(h http.Handler, url, dest string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", url, nil)
+		if dest != "" {
+			req.Header.Set("Sec-Fetch-Dest", dest)
+		}
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := fetch(s, "/a.ts", "document")
+	body := rec.Body.String()
+	for _, want := range []string{`class="code-view"`, "TypeScript · 2 lines", `id="L2"`, `class="hl-kr"`, `href="/a.ts?raw"`, `href="/a.ts?download" download`, `<title>a.ts</title>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/a.ts page missing %q", want)
+		}
+	}
+	if !strings.Contains(rec.Header().Get("Vary"), "Sec-Fetch-Dest") {
+		t.Errorf("Vary = %q", rec.Header().Get("Vary"))
+	}
+	for _, url := range []string{"/conf.yaml", "/LICENSE"} {
+		if rec := fetch(s, url, "document"); !strings.Contains(rec.Body.String(), `class="code-view"`) {
+			t.Errorf("%s: no code view", url)
+		}
+	}
+	// Browsers without Sec-Fetch-Dest say what they want in Accept.
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/conf.yaml", nil)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	s.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `class="code-view"`) {
+		t.Error("Accept: text/html should get the code view")
+	}
+
+	// Scripts, fetches and command-line clients get the file unchanged.
+	for _, dest := range []string{"script", "empty", ""} {
+		if rec := fetch(s, "/a.ts", dest); rec.Body.String() != files["a.ts"] {
+			t.Errorf("dest %q: body %q", dest, rec.Body.String())
+		}
+	}
+	rec = fetch(s, "/a.ts?raw", "document")
+	if rec.Body.String() != files["a.ts"] || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("?raw: %q, %q", rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	rec = fetch(s, "/a.ts?download", "document")
+	if rec.Body.String() != files["a.ts"] || rec.Header().Get("Content-Disposition") != `attachment; filename=a.ts` {
+		t.Errorf("?download: %q, %q", rec.Header().Get("Content-Disposition"), rec.Body.String())
+	}
+	if rec := fetch(s, "/bin.dat", "document"); rec.Body.String() != files["bin.dat"] {
+		t.Errorf("binary file got %q", rec.Body.String())
+	}
+	if rec := fetch(s, "/README.md?download", "document"); !strings.Contains(rec.Body.String(), "<h1") {
+		t.Error("markdown ?download without a format should still render")
+	}
+
+	_, body = get(t, s, "/")
+	for _, want := range []string{`href="/a.ts?download" download`, `href="/README.md?download=md" download`, `href="/a.ts"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("listing missing %q", want)
+		}
+	}
+
+	single, err := New(Options{Root: dir, Index: filepath.Join(dir, "a.ts")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := fetch(single, "/", "document"); !strings.Contains(rec.Body.String(), `href="/?raw"`) {
+		t.Error("single-file mode: no code view for a.ts")
+	}
+	if rec := fetch(single, "/?raw", "document"); rec.Body.String() != files["a.ts"] {
+		t.Errorf("single-file ?raw: %q", rec.Body.String())
+	}
+}
+
+func TestSVGView(t *testing.T) {
+	dir := t.TempDir()
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>`
+	if err := os.WriteFile(filepath.Join(dir, "a b.svg"), []byte(svg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Options{Root: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(url, dest string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", url, nil)
+		if dest != "" {
+			req.Header.Set("Sec-Fetch-Dest", dest)
+		}
+		s.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := fetch("/a%20b.svg", "document")
+	body := rec.Body.String()
+	for _, want := range []string{`class="img-view"`, `<img src="/a%20b.svg?raw"`, `href="/a%20b.svg?source"`, `SVG · 95 B`, `href="/a%20b.svg?download" download`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("preview missing %q", want)
+		}
+	}
+	if rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+	if body := fetch("/a%20b.svg?source", "document").Body.String(); !strings.Contains(body, `class="hl-nt"`) || !strings.Contains(body, `id="L1"`) {
+		t.Error("?source should show highlighted code")
+	}
+	for _, c := range []struct{ url, dest string }{{"/a%20b.svg", "image"}, {"/a%20b.svg?raw", "document"}, {"/a%20b.svg", ""}} {
+		rec := fetch(c.url, c.dest)
+		if rec.Body.String() != svg || rec.Header().Get("Content-Type") != "image/svg+xml" {
+			t.Errorf("%s (%s): %q %q", c.url, c.dest, rec.Header().Get("Content-Type"), rec.Body.String())
+		}
+	}
+}
+
+func TestImageView(t *testing.T) {
+	dir := t.TempDir()
+	var png bytes.Buffer
+	if err := pngEncode(&png); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{"p.png": png.Bytes(), "s.tiff": []byte("II*\x00")} {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := New(Options{Root: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(url, dest string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", url, nil)
+		req.Header.Set("Sec-Fetch-Dest", dest)
+		s.ServeHTTP(rec, req)
+		return rec
+	}
+	body := fetch("/p.png", "document").Body.String()
+	for _, want := range []string{`class="img-view"`, `<img src="/p.png?raw"`, "PNG · ", `href="/p.png?download" download`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("preview missing %q", want)
+		}
+	}
+	if strings.Contains(body, `class="tabs"`) {
+		t.Error("only SVG files have a code tab")
+	}
+	for _, c := range []struct{ url, dest string }{{"/p.png", "image"}, {"/p.png?raw", "document"}, {"/p.png?source", "image"}} {
+		if rec := fetch(c.url, c.dest); !bytes.Equal(rec.Body.Bytes(), png.Bytes()) || rec.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("%s (%s): got %q", c.url, c.dest, rec.Header().Get("Content-Type"))
+		}
+	}
+	if rec := fetch("/s.tiff", "document"); rec.Header().Get("Content-Type") != "image/tiff" {
+		t.Errorf("tiff: %q", rec.Header().Get("Content-Type"))
+	}
+}
+
+func pngEncode(w io.Writer) error {
+	return png.Encode(w, image.NewRGBA(image.Rect(0, 0, 3, 2)))
+}

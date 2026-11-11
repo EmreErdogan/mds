@@ -146,6 +146,8 @@ type entry struct {
 	Modified string
 	ModTitle string
 	ModISO   string
+	// Download saves the file instead of opening it; "" for directories.
+	Download string
 }
 
 type page struct {
@@ -162,6 +164,8 @@ type page struct {
 	Search       bool   // show the search box (directory mode)
 	Query        string // current search query, shown in the box
 	noReload     bool   // nothing on disk backs this page
+	FileDownload string // URL that saves the shown file; "" hides the link
+	Wide         bool   // wider content column, for source files
 	HighlightCSS template.CSS
 }
 
@@ -238,12 +242,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.index != "" && urlPath == "/" {
-		if r.URL.Query().Has("raw") {
-			http.ServeFile(w, r, s.index)
+		if !render.IsMarkdown(s.index) {
+			s.serveOther(w, r, s.index, "/"+filepath.Base(s.index), "/")
 			return
 		}
-		if !render.IsMarkdown(s.index) {
-			s.serveFile(w, r, s.index)
+		if r.URL.Query().Has("raw") {
+			http.ServeFile(w, r, s.index)
 			return
 		}
 		s.serveMarkdown(w, r, s.index, "/"+filepath.Base(s.index), "/")
@@ -286,6 +290,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if render.IsMarkdown(info.Name()) && !r.URL.Query().Has("raw") {
 		s.serveMarkdown(w, r, fsPath, urlPath, urlPath)
+		return
+	}
+	s.serveOther(w, r, fsPath, urlPath, urlPath)
+}
+
+// serveOther serves a file that is not rendered as markdown: "?download"
+// saves it, text files get a highlighted page, anything else goes as-is.
+func (s *Server) serveOther(w http.ResponseWriter, r *http.Request, fsPath, urlPath, selfURL string) {
+	q := r.URL.Query()
+	if q.Has("download") && !q.Has("raw") {
+		s.serveAttachment(w, r, fsPath)
+		return
+	}
+	if textCandidate(fsPath) || previewImage(fsPath) {
+		// Browsers get a page, everything else the file itself. The two share
+		// a URL, so neither may be reused for the other from a cache.
+		w.Header().Add("Vary", "Sec-Fetch-Dest, Accept")
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	if previewImage(fsPath) && !q.Has("raw") && navigation(r) && s.serveImage(w, r, fsPath, urlPath, selfURL) {
+		return
+	}
+	if s.serveText(w, r, fsPath, urlPath, selfURL) {
 		return
 	}
 	s.serveFile(w, r, fsPath)
@@ -474,6 +501,10 @@ func (s *Server) serveListing(w http.ResponseWriter, r *http.Request, fsPath, ur
 			e.Name += "/"
 		} else {
 			e.URL = path.Join(urlPath, name)
+			e.Download = e.URL + "?download"
+			if render.IsMarkdown(name) {
+				e.Download += "=md"
+			}
 			if infoErr == nil {
 				e.Size = humanSize(info.Size())
 			}

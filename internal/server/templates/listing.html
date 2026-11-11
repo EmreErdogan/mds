@@ -1,7 +1,8 @@
 {{/* Folder and file icons in the spirit of GitHub's, drawn for mds. */}}
 {{define "icon-dir"}}<svg class="icon dir" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 3.5A1.5 1.5 0 0 1 2.5 2h3.38a1.5 1.5 0 0 1 1.06.44L8.12 3.6h5.38A1.5 1.5 0 0 1 15 5.1v7.4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5Z"/></svg>{{end}}
+{{define "icon-download"}}<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M8 2v8M4.5 6.8 8 10.3l3.5-3.5M2.5 13.5h11"/></svg>{{end}}
 {{define "icon-file"}}<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" d="M3.5 1.6h5.4l3.6 3.6v8.4a.8.8 0 0 1-.8.8H3.5a.8.8 0 0 1-.8-.8V2.4a.8.8 0 0 1 .8-.8ZM8.9 1.6v3.6h3.6"/></svg>{{end}}
 <ul class="listing">
 {{if .Parent}}<li><a href="{{.Parent}}">{{template "icon-dir"}}<span>../</span></a></li>{{end}}
-{{range .Entries}}<li><a href="{{.URL}}">{{if .IsDir}}{{template "icon-dir"}}{{else}}{{template "icon-file"}}{{end}}<span>{{.Name}}</span></a><span class="size">{{.Size}}</span>{{if .Modified}}<time class="mtime" datetime="{{.ModISO}}" title="{{.ModTitle}}">{{.Modified}}</time>{{end}}</li>
+{{range .Entries}}<li><a href="{{.URL}}">{{if .IsDir}}{{template "icon-dir"}}{{else}}{{template "icon-file"}}{{end}}<span>{{.Name}}</span></a><span class="size">{{.Size}}</span>{{if .Modified}}<time class="mtime" datetime="{{.ModISO}}" title="{{.ModTitle}}">{{.Modified}}</time>{{end}}<span class="get">{{if .Download}}<a href="{{.Download}}" download title="Download {{.Name}}" aria-label="Download {{.Name}}">{{template "icon-download"}}</a>{{end}}</span></li>
 {{end}}</ul>
