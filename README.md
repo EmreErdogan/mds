@@ -27,6 +27,8 @@ download pages as PDF, HTML or Word.
 - **Download** a page as PDF, Markdown, HTML or Word (`.docx`).
 - **Open it from other devices** on your network, such as your phone.
 - **Light and dark mode**, and seven accent colors.
+- **Run several at once.** A busy default port is skipped automatically;
+  `mds list` shows what is running and `mds stop` ends it.
 - **One binary.** Nothing else to install. Update it with `mds update`.
 
 ## Quick start
@@ -38,6 +40,8 @@ mds --open ./docs          # ...and open it in the browser
 mds -t md,png ./docs       # serve only .md and .png files
 mds -x node_modules ./app  # skip node_modules
 mds -p 3000 ./docs         # custom port
+mds list                   # running instances: port, pid, uptime, path
+mds stop 8080              # stop one (no argument: pick from a list)
 git show HEAD~1:README.md | mds -   # render from stdin
 ```
 
@@ -69,8 +73,13 @@ mds [flags] <file.md | directory>
 mds [flags] -              Render markdown from standard input
 mds serve [flags] <path>   Same thing; use when the path is named like a
                            command, e.g. a directory called "config"
+mds list                   Show running mds instances (alias: ls)
+mds stop [port|pid...]     Stop instances; --all stops every one, no
+                           argument shows a numbered list to pick from
 
-  -p, --port <n>       Port to listen on (default 8080)
+  -p, --port <n>       Port to listen on (default 8080; when the default is
+                       taken the next free port is used, a port you set
+                       fails if it is taken)
       --host <addr>    Address to bind (default 0.0.0.0)
       --open           Open the page in a browser after starting
       --no-reload      Disable live reload
@@ -209,6 +218,16 @@ or `mds serve config` to serve it.
   Mermaid diagrams are drawn by the page and sent along, so they arrive as
   pictures (SVG, plus a PNG for readers without SVG support in `.docx`); a
   plain `?download=` request without the page keeps them as code.
+- Ports: without `--port`, `MDS_PORT` or a `port` in a config file, mds
+  starts at 8080 and moves up to the next free port, naming the ports it
+  skipped. A port you set is never changed; if it is taken mds exits with an
+  error that says where the port was set.
+- `mds list` shows each running server's port, process id, uptime, the file
+  or directory it serves and its URL. `mds stop 8080 8081` stops servers by
+  port (a process id works too), `mds stop --all` stops all of them, and
+  `mds stop` alone shows a numbered list to pick from. Servers keep a small
+  record in the user cache directory (`~/.cache/mds/instances` on Linux)
+  while they run.
 - In single-file mode the file is served at `/`; images and other assets next
   to it resolve normally.
 

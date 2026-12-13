@@ -8,14 +8,18 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/EmreErdogan/mds/internal/config"
+	"github.com/EmreErdogan/mds/internal/instance"
 	"github.com/EmreErdogan/mds/internal/server"
 	"github.com/EmreErdogan/mds/internal/update"
 )
@@ -35,11 +39,17 @@ Usage:
                             (defaults to the current directory)
   mds config init           Write a commented global config file
                             (--local writes ./.mds.toml, --force overwrites)
+  mds list                  Show running mds instances: port, pid, uptime,
+                            what they serve (alias: ls)
+  mds stop [port...]        Stop instances by port (or pid); --all stops
+                            every one, no argument asks which
   mds update                Update mds to the latest release
   mds version               Print the version
 
 Server:
-  -p, --port <n>        Port to listen on (default 8080)
+  -p, --port <n>        Port to listen on (default 8080; when the default is
+                        taken the next free port is used, a port you set
+                        fails if it is taken)
       --host <addr>     Address to bind (default 0.0.0.0)
       --open            Open the page in a browser after starting
       --no-reload       Disable live reload
@@ -79,7 +89,7 @@ Examples:
 }
 
 // commands lists the subcommand names, used for collision hints.
-var commands = []string{"serve", "config", "update", "upgrade", "version", "help"}
+var commands = []string{"serve", "config", "list", "ls", "stop", "update", "upgrade", "version", "help"}
 
 func main() {
 	args := os.Args[1:]
@@ -104,6 +114,16 @@ func main() {
 				err = showConfig(args[1:])
 			}
 			if err != nil {
+				fatal(err)
+			}
+			return
+		case "list", "ls":
+			if err := listInstances(args[1:]); err != nil {
+				fatal(err)
+			}
+			return
+		case "stop":
+			if err := stopInstances(args[1:]); err != nil {
 				fatal(err)
 			}
 			return
@@ -251,9 +271,16 @@ func main() {
 	}
 	defer handler.Close()
 
-	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
+	autoPort := src["port"] == "default"
+	ln, busy, err := listen(cfg.Host, cfg.Port, autoPort)
 	if err != nil {
+		if !autoPort && addrInUse(err) {
+			err = fmt.Errorf("port %d is already in use (set by %s); pick another, or leave it unset to use the next free one", cfg.Port, src["port"])
+		}
 		fatal(err)
+	}
+	if len(busy) > 0 {
+		fmt.Println(busyNote(busy, ln.Addr().(*net.TCPAddr).Port))
 	}
 	fmt.Printf("mds %s serving %s\n", version, target)
 	if active := activeSources(src); len(active) > 0 {
@@ -266,9 +293,68 @@ func main() {
 	if cfg.Open {
 		go openBrowser(localURL(ln.Addr().(*net.TCPAddr)))
 	}
+
+	// Record the instance for "mds list" and "mds stop"; remove the record on
+	// Ctrl-C, on mds stop (SIGTERM) and when serving fails.
+	addr := ln.Addr().(*net.TCPAddr)
+	unregister, err := instance.Register(instance.Instance{
+		PID: os.Getpid(), Host: cfg.Host, Port: addr.Port, Target: target,
+		Version: version, Started: time.Now(),
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "note: not listed by mds list:", err)
+		unregister = func() {}
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		<-sig
+		unregister()
+		handler.Close()
+		os.Exit(0)
+	}()
 	if err := http.Serve(ln, handler); err != nil {
+		unregister()
 		fatal(err)
 	}
+}
+
+// portTries is how many ports listen tries, starting at the default one,
+// before giving up.
+const portTries = 100
+
+// listen binds host:port. When the port was not chosen by the user (auto) and
+// it is taken, the following ports are tried in turn; busy lists the ones that
+// were taken. A port the user asked for is never replaced.
+func listen(host string, port int, auto bool) (ln net.Listener, busy []int, err error) {
+	last := port
+	if auto {
+		last = min(port+portTries-1, 65535)
+	}
+	for p := port; p <= last; p++ {
+		ln, err = net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(p)))
+		if err == nil || !addrInUse(err) {
+			return ln, busy, err
+		}
+		busy = append(busy, p)
+	}
+	if !auto {
+		return nil, busy, err
+	}
+	return nil, busy, fmt.Errorf("no free port in %d-%d", port, last)
+}
+
+// busyNote describes the ports skipped on the way to the one in use, e.g.
+// "ports 8080, 8081 and 8082 are in use, using 8083".
+func busyNote(busy []int, got int) string {
+	s := make([]string, len(busy))
+	for i, p := range busy {
+		s[i] = strconv.Itoa(p)
+	}
+	if len(s) == 1 {
+		return fmt.Sprintf("port %s is in use, using %d", s[0], got)
+	}
+	return fmt.Sprintf("ports %s and %s are in use, using %d", strings.Join(s[:len(s)-1], ", "), s[len(s)-1], got)
 }
 
 // localURL is the address a browser on this machine should use: loopback when

@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `mds list` (or `mds ls`) shows the mds servers running on this machine:
+  port, process id, uptime, the file or directory served and its URL.
+- `mds stop <port>...` stops instances by port (or process id), `mds stop
+  --all` stops all of them, and `mds stop` alone shows a numbered list to
+  pick from. To serve a directory named `list`, `ls` or `stop`, use
+  `mds serve <dir>` or `mds ./<dir>`.
+
+### Changed
+- When no port is set and 8080 is taken, mds uses the next free port and
+  lists every port it skipped, e.g. `ports 8080 and 8081 are in use, using
+  8082`. A port set with `--port`, `MDS_PORT` or a config file is never changed:
+  if it is taken, mds stops with an error naming where the port was set.
+
 ## [0.23.0] - 2026-11-11
 
 ### Added
